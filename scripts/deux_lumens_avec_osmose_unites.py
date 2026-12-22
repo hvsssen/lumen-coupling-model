@@ -1,3 +1,4 @@
+# VERSION EN UNITES REELLES : longueur = µm, temps = minute, pression = Pa
 import numpy as np
 from scipy.integrate import solve_ivp
 import matplotlib.pyplot as plt
@@ -5,17 +6,17 @@ import matplotlib.pyplot as plt
 # ==== Bloc 1 : les parametres ====
 
 # --- deja dans le modele sans osmose ---
-C12 = 1.0        # conductivite du pont entre les deux lumens
-gamma1 = 1.0     # tension de la paroi du lumen 1
-gamma2 = 1.0     # tension de la paroi du lumen 2
-gammaC = 1.0     # tension de la jonction cellule-cellule
-R1_0 = 3.0       # rayon initial du lumen 1 (le petit)
-R2_0 = 4.0       # rayon initial du lumen 2 (le grand)
-t_max = 150.0     # duree de la simulation
+C12 = 8e-4       # µm^2/(min*Pa)  conductivite du pont entre les deux lumens
+gamma1 = 1000.0  # Pa*µm  tension de la paroi du lumen 1
+gamma2 = 1000.0  # Pa*µm  tension de la paroi du lumen 2
+gammaC = 1000.0  # Pa*µm  tension de la jonction cellule-cellule
+R1_0 = 3.0       # µm  rayon initial du lumen 1 (le petit)
+R2_0 = 4.0       # µm  rayon initial du lumen 2 (le grand)
+t_max = 1000.0    # min  duree de la simulation
 
 # --- nouveaux, pour l'osmose ---
-Lv = 0.1        # permeabilite de la paroi a l'eau (À quelle vitesse l'eau traverse-t-elle la paroi ?)
-c0 = 1.0         # concentration en solute a l'exterieur {Quelle est la concentration dehors ?}
+Lv = 2e-5        # µm/(min*Pa)  permeabilite de la paroi a l'eau (À quelle vitesse l'eau traverse-t-elle la paroi ?)
+c0 = 7.7e5        # Pa  concentration en solute a l'exterieur (300 mOsm * R * T) {Quelle est la concentration dehors ?}
 
 # ==== Bloc 2 : la geometrie ====
 
@@ -34,7 +35,7 @@ def aire(R, g):
 def perimetre(R, theta):
     return 4 * theta * R  #ca correspond a 2*2*theta*R = arc1 + arc2
 
-p = 0.0          # pompe : soluté ajouté par unité de longueur de paroi et de temps (0 = pas de pompe)
+p = 2000.0        # Pa*µm/min  pompe : soluté ajouté par unité de longueur de paroi et de temps (0 = pas de pompe)
 
 # ==== Bloc 3 : les conditions initiales ====
 
@@ -91,32 +92,70 @@ def lumen_vide(t, y):
     return min(y[0], y[1]) - 1e-3
 lumen_vide.terminal = True
 
+# precision tres fine (LSODA) : c0 est ~1000 fois plus grand que gamma/R
 solution = solve_ivp(
     equations,
     (0, t_max),
     y0,
     events=lumen_vide,
-    max_step=0.1,
+    method="LSODA",
+    rtol=1e-10,
+    atol=[1e-9, 1e-9, 1e-3, 1e-3],
     dense_output=True,
 )
 
 t = np.linspace(0, solution.t[-1], 400)
 R1, R2, N1, N2 = solution.sol(t)
+print ("final R1, R2, N1, N2 = ", R1[-1], R2[-1], N1[-1], N2[-1])
 A1, A2 = aire(R1, g1), aire(R2, g2)
 c1, c2 = N1 / A1, N2 / A2
 
 if solution.t_events[0].size > 0:
-    print(f"Un des deux lumens se vide a t = {solution.t_events[0][0]:.2f}")
-print(f"Aire totale A1+A2 : {A1[0]+A2[0]:.3f} -> {A1[-1]+A2[-1]:.3f}")
+    print(f"Un des deux lumens se vide a t = {solution.t_events[0][0]:.1f} min")
+print(f"Aire totale A1+A2 : {A1[0]+A2[0]:.3f} -> {A1[-1]+A2[-1]:.3f} µm²")
 print(f"Solute total N1+N2 : {N1[0]+N2[0]:.3f} -> {N1[-1]+N2[-1]:.3f}")
 
 
-# ==== Bloc 7 : les figures ====
+# ==== Bloc 7 : les figures (celles de la diapo 16) ====
+fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(6, 8), sharex=True)
 
-plt.plot(t, R1, label="R1")
-plt.plot(t, R2, label="R2")
-plt.xlabel("t")
-plt.ylabel("Rayon")
-plt.legend()
-plt.savefig(f"rayons_Lv={Lv}_p={p}.png", dpi=150)
+ax1.plot(t, R1, label="R1")
+ax1.plot(t, R2, label="R2")
+ax1.set_ylabel("Rayon (µm)")
+ax1.legend()
+
+ax2.plot(t, N1, label="N1")
+ax2.plot(t, N2, label="N2")
+ax2.set_ylabel("Soluté N (Pa·µm²)")
+ax2.legend()
+
+ax3.plot(t, c1 - c0, label="c1 - c0")
+ax3.plot(t, c2 - c0, label="c2 - c0")
+ax3.set_ylabel("Pression osmotique c - c0 (Pa)")
+ax3.set_xlabel("t (min)")
+ax3.legend()
+
+fig.suptitle(f"2 lumens, p = {p}")
+plt.tight_layout()
+plt.show()
+
+# ==== Bloc 8 : on fait varier la pompe p ====
+liste_p = [0, 2000, 4000, 6000, 6800,6900,6950,6956.2,6960,6975, 7000, 7500]   # Pa*µm/min
+
+for p in liste_p:          # equations() utilise ce p
+    solution = solve_ivp(equations, (0, t_max), y0, events=lumen_vide, method="LSODA",
+                         rtol=1e-10, atol=[1e-9, 1e-9, 1e-3, 1e-3])
+    if solution.t_events[0].size > 0:
+        print(f"p = {p:<5} : un lumen se vide a t = {solution.t_events[0][0]:.0f} min")
+    else:
+        print(f"p = {p:<5} : aucun lumen ne se vide")
+
+    plt.figure()           # une nouvelle figure pour ce p
+    plt.plot(solution.t, solution.y[0], label="R1 (3 µm)")
+    plt.plot(solution.t, solution.y[1], label="R2 (4 µm)")
+    plt.title(f"p = {p}")
+    plt.xlabel("t (min)")
+    plt.ylabel("Rayon (µm)")
+    plt.legend()
+
 plt.show()
