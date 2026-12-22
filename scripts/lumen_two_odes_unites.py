@@ -98,7 +98,7 @@ ax5.legend()
 
 
 plt.tight_layout()
-plt.savefig("SansPompeGraphs/lumen_two_odes_unites.png", dpi=150)
+plt.savefig("figures/lumen_two_odes_unites.png", dpi=150)
 plt.show()
 
 
